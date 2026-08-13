@@ -2,15 +2,18 @@
 {% block title %}Disparos · Telegram{% endblock %}
 
 {% block content %}
-  {% set n_pend = (dispatches|selectattr('status','equalto','pending')|list|length)
-                + (dispatches|selectattr('status','equalto','active')|list|length) %}
-  {% set n_sent = dispatches|selectattr('status','equalto','sent')|list|length %}
-  {% set n_err  = dispatches|selectattr('status','equalto','error')|list|length %}
+  {# Os cartoes contam o total geral e servem de filtro por status. #}
   <div class="stats">
-    <div class="stat n0"><div class="n">{{ dispatches|length }}</div><div class="l">Total</div></div>
-    <div class="stat b"><div class="n">{{ n_pend }}</div><div class="l">Agendados</div></div>
-    <div class="stat g"><div class="n">{{ n_sent }}</div><div class="l">Enviados</div></div>
-    <div class="stat r"><div class="n">{{ n_err }}</div><div class="l">Com erro</div></div>
+    <a class="stat n0 {{ 'on' if not filtro_status }}" href="{{ link_status('') }}">
+      <div class="n">{{ total }}</div><div class="l">Total</div></a>
+    <a class="stat b {{ 'on' if filtro_status == 'agendado' }}" href="{{ link_status('agendado') }}">
+      <div class="n">{{ contagem.agendado }}</div><div class="l">Agendados</div></a>
+    <a class="stat g {{ 'on' if filtro_status == 'enviado' }}" href="{{ link_status('enviado') }}">
+      <div class="n">{{ contagem.enviado }}</div><div class="l">Enviados</div></a>
+    <a class="stat m {{ 'on' if filtro_status == 'cancelado' }}" href="{{ link_status('cancelado') }}">
+      <div class="n">{{ contagem.cancelado }}</div><div class="l">Cancelados</div></a>
+    <a class="stat r {{ 'on' if filtro_status == 'erro' }}" href="{{ link_status('erro') }}">
+      <div class="n">{{ contagem.erro }}</div><div class="l">Com erro</div></a>
   </div>
 
   <div class="card">
@@ -21,15 +24,18 @@
       <h2>Novo disparo programado</h2>
     </div>
     <div class="body">
-    <form method="post" action="{{ url_for('create') }}" enctype="multipart/form-data">
+    <form method="post" action="{{ url_for('create') }}" enctype="multipart/form-data" id="form-disparo">
       <div class="row">
         <div class="field">
           <label>Destino — ID numérico ou @usuário</label>
-          <input name="chat_id" id="chat_id" placeholder="-1001234567890 ou @meucanal" required>
+          <div class="addrow">
+            <input id="chat_manual" placeholder="-1001234567890 ou @meucanal">
+            <button type="button" class="btn ghost sm" onclick="adicionarManual()">+ Adicionar</button>
+          </div>
         </div>
         <div class="field">
           <label>Apelido (opcional)</label>
-          <input name="chat_label" placeholder="Ex.: Canal de Ofertas">
+          <input id="label_manual" placeholder="Ex.: Canal de Ofertas">
         </div>
       </div>
 
@@ -37,7 +43,14 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
         Descobrir grupos/canais do bot
       </button>
+      <div class="hint">Clique nos grupos para marcar e desmarcar — dá para escolher vários de uma vez.</div>
       <div id="chats" class="chips"></div>
+
+      <div class="field" style="margin-top:16px">
+        <label>Enviar para — <span id="n-dest">nenhum grupo selecionado</span></label>
+        <div id="selecionados" class="chips sel"></div>
+        <div id="dest-inputs"></div>
+      </div>
 
       <div class="field" style="margin-top:14px">
         <label>Tipo de mensagem</label>
@@ -86,11 +99,31 @@
         </div>
         <div class="field">
           <label>Repetição</label>
-          <select name="repeat">
+          <select name="repeat" id="repeat" onchange="toggleRepeat()">
             <option value="once">Uma vez</option>
             <option value="daily">Todos os dias</option>
             <option value="weekly">Toda semana</option>
+            <option value="weekdays">Dias da semana (escolher)</option>
           </select>
+        </div>
+      </div>
+
+      <div id="dias-field" class="field hidden">
+        <label>Em quais dias enviar</label>
+        <div class="daypicker">
+          {% for nome in ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'] %}
+          <label class="daytoggle">
+            <input type="checkbox" name="weekdays" value="{{ loop.index0 }}">
+            <span>{{ nome }}</span>
+          </label>
+          {% endfor %}
+        </div>
+        <button type="button" class="btn ghost sm" style="margin-top:10px" onclick="marcarSegSex()">
+          Marcar seg a sex
+        </button>
+        <div class="hint">
+          A mensagem sai toda semana nos dias marcados, no horário acima,
+          a partir da data escolhida.
         </div>
       </div>
 
@@ -110,8 +143,26 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
       </div>
       <h2>Disparos agendados</h2>
-      <span class="sub">{{ dispatches|length }} no total</span>
+      <span class="sub">
+        {% if dispatches|length != total %}
+          mostrando {{ dispatches|length }} de {{ total }}
+        {% else %}
+          {{ total }} no total
+        {% endif %}
+      </span>
     </div>
+
+    <div class="filterbar">
+      <span class="flabel">Dia da semana</span>
+      {% for b in botoes_dias %}
+        <a class="daypill {{ 'on' if b.on }}" href="{{ b.url }}">{{ b.nome }}</a>
+      {% endfor %}
+      <a class="daypill alt {{ 'on' if filtro_dias == [0,1,2,3,4] }}" href="{{ link_seg_sex }}">Seg a sex</a>
+      {% if filtro_status or filtro_dias %}
+        <a class="limpar" href="{{ link_limpar }}">✕ Limpar filtros</a>
+      {% endif %}
+    </div>
+
     <div class="body" style="padding:0">
     {% if dispatches %}
     <div class="tablewrap">
@@ -131,7 +182,13 @@
             {% if d.media_path %}<div class="hint" style="margin-top:4px">📎 {{ d.media_path.split('\\')[-1].split('/')[-1] }}</div>{% endif %}
             {% if d.error %}<div class="hint" style="margin-top:4px; color:var(--err)">⚠ {{ d.error }}</div>{% endif %}
           </td>
-          <td>{{ {'once':'uma vez','daily':'diário','weekly':'semanal'}.get(d.repeat, d.repeat) }}</td>
+          <td>
+            {% if d.repeat == 'weekdays' %}
+              {{ d.weekdays|dias or 'semanal' }}
+            {% else %}
+              {{ {'once':'uma vez','daily':'diário','weekly':'semanal'}.get(d.repeat, d.repeat) }}
+            {% endif %}
+          </td>
           <td>
             {% if d.created_by %}
               <span class="who"><span class="av">{{ d.created_by[0]|upper }}</span>{{ d.created_by }}</span>
@@ -156,6 +213,12 @@
       </tbody>
     </table>
     </div>
+    {% elif total %}
+      <div class="empty">
+        <div class="big">🔍</div>
+        Nenhum disparo com esses filtros.<br>
+        <a href="{{ link_limpar }}">Limpar filtros</a>
+      </div>
     {% else %}
       <div class="empty">
         <div class="big">📭</div>
@@ -169,6 +232,80 @@
 
 {% block scripts %}
 <script>
+  // Destinos escolhidos: chat_id -> apelido. Vira um disparo por grupo.
+  const destinos = new Map();
+  // Grupos devolvidos pelo "Descobrir", guardados para redesenhar o estado.
+  let achados = [];
+
+  function idDoChat(c) {
+    return c.username ? '@' + c.username : String(c.id);
+  }
+
+  function renderDestinos() {
+    const box = document.getElementById('selecionados');
+    const inputs = document.getElementById('dest-inputs');
+    box.innerHTML = '';
+    inputs.innerHTML = '';
+
+    destinos.forEach((apelido, id) => {
+      const chip = document.createElement('span');
+      chip.className = 'chip on';
+      const nome = document.createElement('span');
+      nome.textContent = apelido;                 // textContent: nome de grupo nao vira HTML
+      const x = document.createElement('button');
+      x.type = 'button'; x.className = 'x'; x.title = 'Remover'; x.textContent = '×';
+      x.onclick = () => { destinos.delete(id); renderDestinos(); renderAchados(); };
+      chip.append(nome, x);
+      box.appendChild(chip);
+
+      // O formulario manda duas listas paralelas; o Flask le com getlist().
+      [['chat_id', id], ['chat_label', apelido]].forEach(([name, value]) => {
+        const inp = document.createElement('input');
+        inp.type = 'hidden'; inp.name = name; inp.value = value;
+        inputs.appendChild(inp);
+      });
+    });
+
+    document.getElementById('n-dest').textContent =
+      destinos.size === 0 ? 'nenhum grupo selecionado'
+      : destinos.size === 1 ? '1 grupo selecionado'
+      : destinos.size + ' grupos selecionados';
+  }
+
+  function renderAchados() {
+    const box = document.getElementById('chats');
+    box.innerHTML = '';
+    achados.forEach(c => {
+      const id = idDoChat(c);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip' + (destinos.has(id) ? ' on' : '');
+      const nome = document.createElement('span');
+      nome.textContent = c.title || id;
+      const tipo = document.createElement('span');
+      tipo.className = 't'; tipo.textContent = c.type || '';
+      b.append(nome, tipo);
+      b.onclick = () => {
+        if (destinos.has(id)) destinos.delete(id);
+        else destinos.set(id, c.title || id);
+        renderDestinos(); renderAchados();
+      };
+      box.appendChild(b);
+    });
+  }
+
+  function adicionarManual() {
+    const campo = document.getElementById('chat_manual');
+    const apelido = document.getElementById('label_manual');
+    const id = campo.value.trim();
+    if (!id) { campo.focus(); return false; }
+    // Sem apelido novo, mantem o que o grupo ja tinha (nao troca pelo id cru).
+    destinos.set(id, apelido.value.trim() || destinos.get(id) || id);
+    campo.value = ''; apelido.value = '';
+    renderDestinos(); renderAchados();
+    return true;
+  }
+
   function toggleTipo() {
     const t = document.getElementById('msg_type').value;
     const mf = document.getElementById('media-field');
@@ -185,6 +322,17 @@
     }
   }
 
+  function toggleRepeat() {
+    const escolhendo = document.getElementById('repeat').value === 'weekdays';
+    document.getElementById('dias-field').classList.toggle('hidden', !escolhendo);
+  }
+
+  function marcarSegSex() {
+    document.querySelectorAll('input[name=weekdays]').forEach(c => {
+      c.checked = Number(c.value) <= 4;
+    });
+  }
+
   async function descobrir() {
     const box = document.getElementById('chats');
     box.innerHTML = '<span class="muted-note">Buscando...</span>';
@@ -197,20 +345,8 @@
           + 'ou adicione o bot como admin no canal e publique algo, depois tente de novo.</span>';
         return;
       }
-      box.innerHTML = '';
-      data.chats.forEach(c => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'chip';
-        b.innerHTML = '<span>' + (c.title || c.id) + '</span><span class="t">' + c.type + '</span>';
-        b.onclick = () => {
-          document.getElementById('chat_id').value = c.username ? '@' + c.username : c.id;
-          if (!document.querySelector('[name=chat_label]').value) {
-            document.querySelector('[name=chat_label]').value = c.title || '';
-          }
-        };
-        box.appendChild(b);
-      });
+      achados = data.chats;
+      renderAchados();
     } catch (e) { box.innerHTML = '<span class="muted-note" style="color:var(--err)">Falha na requisição</span>'; }
   }
 
@@ -223,7 +359,24 @@
     document.getElementById('aviso-fmt').classList.toggle('hidden', on || !temLink);
   }
 
+  document.getElementById('form-disparo').addEventListener('submit', ev => {
+    // Quem digitou o ID e clicou direto em "Agendar" nao pode perder o destino.
+    if (document.getElementById('chat_manual').value.trim()) adicionarManual();
+    if (destinos.size === 0) {
+      ev.preventDefault();
+      alert('Escolha pelo menos um grupo/canal de destino.');
+      return;
+    }
+    if (document.getElementById('repeat').value === 'weekdays'
+        && !document.querySelector('input[name=weekdays]:checked')) {
+      ev.preventDefault();
+      alert('Marque pelo menos um dia da semana.');
+    }
+  });
+
   toggleTipo();
+  toggleRepeat();
   toggleAjudaFmt();
+  renderDestinos();
 </script>
 {% endblock %}

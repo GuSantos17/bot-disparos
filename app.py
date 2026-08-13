@@ -2,6 +2,7 @@
 import uuid
 from datetime import datetime, timedelta
 from functools import wraps
+from itertools import zip_longest
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -9,6 +10,7 @@ from flask import (Flask, render_template, request, redirect, url_for, jsonify,
                    flash, session)
 from werkzeug.security import generate_password_hash, check_password_hash
 
+import agenda
 import db
 import scheduler
 import telegram_api
@@ -19,6 +21,9 @@ TZ = ZoneInfo(TIMEZONE)
 
 app = Flask(__name__)
 app.secret_key = SECRET_KEY
+
+# Deixa "0,1,2" virar "seg, ter, qua" direto no template: {{ d.weekdays|dias }}
+app.jinja_env.filters["dias"] = agenda.formatar_dias
 
 
 # ------------------------------------------------------------- autenticacao ---
@@ -123,6 +128,43 @@ def _save_upload(file_storage, expected):
     return str(dest)
 
 
+def _destinos(form):
+    """Le os grupos/canais escolhidos no formulario como pares (id, apelido).
+
+    O painel manda duas listas paralelas (chat_id e chat_label), uma entrada
+    por grupo selecionado. Repetidos sao descartados para o mesmo grupo nao
+    receber a mensagem duas vezes.
+    """
+    destinos = {}
+    for chat_id, label in zip_longest(form.getlist("chat_id"),
+                                      form.getlist("chat_label"), fillvalue=""):
+        chat_id = (chat_id or "").strip()
+        if chat_id and chat_id not in destinos:
+            destinos[chat_id] = (label or "").strip() or chat_id
+    return list(destinos.items())
+
+
+DIAS_BOTOES = ("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")
+
+
+def _link_filtro(status=None, dias=None):
+    """URL da propria listagem com os filtros pedidos (vazio some da URL)."""
+    return url_for("index",
+                   status=status or None,
+                   dias=",".join(str(d) for d in sorted(dias or [])) or None)
+
+
+def _botoes_dias(dias, status):
+    """Botoes Seg..Dom: cada um liga/desliga o proprio dia, mantendo o resto."""
+    botoes = []
+    for numero, nome in enumerate(DIAS_BOTOES):
+        marcado = numero in dias
+        alternado = [d for d in dias if d != numero] if marcado else [*dias, numero]
+        botoes.append({"nome": nome, "on": marcado,
+                       "url": _link_filtro(status, alternado)})
+    return botoes
+
+
 @app.route("/")
 @login_required
 def index():
@@ -135,9 +177,27 @@ def index():
     # "Agora" no fuso configurado, para preencher data/hora padrao coerentes
     # com o fuso que o agendador realmente usa (nao o do navegador).
     now = datetime.now(TZ)
+
+    # Os cartoes do topo contam sempre o total geral; os filtros mexem so na
+    # tabela, para o painel nao "perder" disparos sem o usuario perceber.
+    todos = db.list_dispatches()
+    status = request.args.get("status") or ""
+    if status not in agenda.STATUS_FILTROS:
+        status = ""
+    dias = agenda.parse_dias(request.args.get("dias"))
+
     return render_template(
         "index.html",
-        dispatches=db.list_dispatches(),
+        dispatches=agenda.filtrar(todos, status=status, dias=dias),
+        total=len(todos),
+        contagem={chave: sum(1 for d in todos if d["status"] in status_db)
+                  for chave, status_db in agenda.STATUS_FILTROS.items()},
+        filtro_status=status,
+        filtro_dias=dias,
+        botoes_dias=_botoes_dias(dias, status),
+        link_status=lambda s: _link_filtro(s, dias),
+        link_seg_sex=_link_filtro(status, [] if dias == [0, 1, 2, 3, 4] else [0, 1, 2, 3, 4]),
+        link_limpar=_link_filtro(),
         bot=bot,
         bot_error=bot_error,
         timezone=TIMEZONE,
@@ -164,8 +224,8 @@ def create():
     repeat = f.get("repeat", "once")
     # Para envio unico, o horario precisa ser futuro. Damos 60s de tolerancia
     # (o padrao do formulario e "agora", entao clicar na hora certa deve valer).
-    # Envios recorrentes (diario/semanal) podem ter horario "passado" hoje,
-    # pois disparam na proxima ocorrencia.
+    # Envios recorrentes (diario/semanal/dias escolhidos) podem ter horario
+    # "passado" hoje, pois disparam na proxima ocorrencia.
     if repeat == "once":
         try:
             run_dt = datetime.fromisoformat(scheduled_at).replace(tzinfo=TZ)
@@ -176,9 +236,17 @@ def create():
             flash("O horário escolhido já passou. Escolha um horário futuro.", "error")
             return redirect(url_for("index"))
 
-    chat_id = (f.get("chat_id") or "").strip()
-    if not chat_id:
-        flash("Informe o grupo/canal de destino.", "error")
+    weekdays = None
+    if repeat == "weekdays":
+        dias = agenda.parse_dias(f.getlist("weekdays"))
+        if not dias:
+            flash("Marque pelo menos um dia da semana.", "error")
+            return redirect(url_for("index"))
+        weekdays = ",".join(str(d) for d in dias)
+
+    destinos = _destinos(f)
+    if not destinos:
+        flash("Escolha pelo menos um grupo/canal de destino.", "error")
         return redirect(url_for("index"))
 
     media_path = None
@@ -194,20 +262,29 @@ def create():
         flash(str(exc), "error")
         return redirect(url_for("index"))
 
-    dispatch_id = db.create_dispatch(
-        chat_id=chat_id,
-        chat_label=(f.get("chat_label") or "").strip() or chat_id,
-        msg_type=msg_type,
-        text=text,
-        media_path=media_path,
-        scheduled_at=scheduled_at,
-        repeat=repeat,
-        formatar=1 if f.get("formatar") else 0,
-        created_by=session.get("user"),
-        status="pending",
-    )
-    scheduler.schedule_dispatch(dispatch_id, scheduled_at, repeat)
-    flash("Disparo agendado com sucesso!", "ok")
+    # Um disparo por destino: cada grupo tem status proprio e pode ser
+    # cancelado sozinho. A midia e a mesma para todos (salva uma vez so).
+    for chat_id, chat_label in destinos:
+        dispatch_id = db.create_dispatch(
+            chat_id=chat_id,
+            chat_label=chat_label,
+            msg_type=msg_type,
+            text=text,
+            media_path=media_path,
+            scheduled_at=scheduled_at,
+            repeat=repeat,
+            weekdays=weekdays,
+            formatar=1 if f.get("formatar") else 0,
+            created_by=session.get("user"),
+            status="pending",
+        )
+        scheduler.schedule_dispatch(dispatch_id, scheduled_at, repeat, weekdays)
+
+    if len(destinos) == 1:
+        flash("Disparo agendado com sucesso!", "ok")
+    else:
+        flash(f"{len(destinos)} disparos agendados com sucesso "
+              f"(um para cada grupo/canal).", "ok")
     return redirect(url_for("index"))
 
 

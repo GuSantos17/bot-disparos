@@ -29,13 +29,22 @@ def _job_id(dispatch_id):
     return f"dispatch:{dispatch_id}"
 
 
-def schedule_dispatch(dispatch_id, scheduled_at_iso, repeat):
-    """Cria (ou substitui) o job de um disparo ja gravado no banco."""
+def schedule_dispatch(dispatch_id, scheduled_at_iso, repeat, weekdays=None):
+    """Cria (ou substitui) o job de um disparo ja gravado no banco.
+
+    weekdays so e usado quando repeat == 'weekdays': string com os dias
+    escolhidos ('0,1,2,3,4', segunda = 0), no mesmo formato que o CronTrigger
+    espera em day_of_week.
+    """
     run_dt = datetime.fromisoformat(scheduled_at_iso).replace(tzinfo=TZ)
 
     if repeat == "daily":
         trigger = CronTrigger(hour=run_dt.hour, minute=run_dt.minute,
                               start_date=run_dt, timezone=TZ)
+    elif repeat == "weekdays":
+        # Repete toda semana, so nos dias marcados, sempre no mesmo horario.
+        trigger = CronTrigger(day_of_week=weekdays, hour=run_dt.hour,
+                              minute=run_dt.minute, start_date=run_dt, timezone=TZ)
     elif repeat == "weekly":
         trigger = CronTrigger(day_of_week=run_dt.weekday(), hour=run_dt.hour,
                               minute=run_dt.minute, start_date=run_dt, timezone=TZ)

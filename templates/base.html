@@ -71,13 +71,33 @@
     /* ---------- Layout ---------- */
     .wrap{max-width:1060px; margin:0 auto; padding:24px}
 
-    .stats{display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:22px}
-    .stat{background:linear-gradient(180deg,var(--card),var(--card2));
-      border:1px solid var(--line); border-radius:var(--radius); padding:16px 18px}
+    /* Cada cartao tambem e o filtro de status daquela categoria. */
+    .stats{display:grid; grid-template-columns:repeat(5,1fr); gap:14px; margin-bottom:22px}
+    .stat{display:block; text-decoration:none; color:inherit;
+      background:linear-gradient(180deg,var(--card),var(--card2));
+      border:1px solid var(--line); border-radius:var(--radius); padding:16px 18px;
+      transition:border-color .15s, box-shadow .15s}
+    a.stat:hover{border-color:var(--line2)}
+    .stat.on{border-color:var(--brand); box-shadow:0 0 0 3px var(--brandsoft)}
     .stat .n{font-size:26px; font-weight:800; letter-spacing:.5px}
     .stat .l{font-size:12px; color:var(--muted); margin-top:2px; text-transform:uppercase; letter-spacing:.6px}
     .stat.b .n{color:var(--info)} .stat.g .n{color:var(--ok)}
     .stat.r .n{color:var(--err)} .stat.n0 .n{color:var(--txt)}
+    .stat.m .n{color:var(--muted)}
+
+    /* ---------- Barra de filtros da listagem ---------- */
+    .filterbar{display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+      padding:12px 20px; background:var(--bg2); border-bottom:1px solid var(--line)}
+    .filterbar .flabel{font-size:11.5px; color:var(--muted); font-weight:600;
+      text-transform:uppercase; letter-spacing:.6px; margin-right:4px}
+    .daypill{padding:6px 12px; border-radius:999px; border:1px solid var(--line2);
+      background:var(--card); color:var(--txt); font-size:12.5px; font-weight:600;
+      transition:border-color .15s, background .15s}
+    .daypill:hover{border-color:var(--brand)}
+    .daypill.on{border-color:var(--brand); background:var(--brandsoft); color:#dff1fc}
+    .daypill.alt{border-style:dashed}
+    .filterbar .limpar{margin-left:auto; font-size:12.5px; color:var(--muted); font-weight:600}
+    .filterbar .limpar:hover{color:var(--err)}
 
     .card{background:linear-gradient(180deg,var(--card),var(--card2));
       border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow);
@@ -137,7 +157,27 @@
       display:inline-flex; align-items:center; gap:7px; transition:border-color .15s, background .15s}
     .chip:hover{border-color:var(--brand); background:var(--brandsoft)}
     .chip .t{font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px}
+    .chip.on{border-color:var(--brand); background:var(--brandsoft); color:#dff1fc; font-weight:600}
+    .chip .x{background:none; border:none; padding:0 0 0 2px; margin:0; cursor:pointer;
+      color:var(--muted); font-size:16px; line-height:1}
+    .chip .x:hover{color:var(--err)}
+    .chips.sel:empty::after{content:"Nenhum grupo selecionado ainda."; color:var(--muted2); font-size:12.5px}
     .muted-note{color:var(--muted); font-size:12.5px}
+
+    /* Campo de destino manual + botao "Adicionar" na mesma linha. */
+    .addrow{display:flex; gap:8px}
+    .addrow input{flex:1; min-width:0}
+    .addrow .btn{flex:none; white-space:nowrap}
+
+    /* ---------- Escolha dos dias da semana ---------- */
+    .daypicker{display:flex; flex-wrap:wrap; gap:8px}
+    .daytoggle{display:inline-flex; align-items:center; gap:7px; margin:0; cursor:pointer;
+      padding:8px 12px; border-radius:999px; border:1px solid var(--line2); background:var(--bg2);
+      color:var(--muted); font-size:12.5px; font-weight:600;
+      transition:border-color .15s, background .15s, color .15s}
+    .daytoggle input{width:15px; height:15px; accent-color:var(--brand); margin:0; flex:none}
+    .daytoggle:hover{border-color:var(--brand)}
+    .daytoggle:has(input:checked){border-color:var(--brand); background:var(--brandsoft); color:#dff1fc}
 
     .hint{font-size:12px; color:var(--muted); margin-top:8px}
     .hint code{background:var(--bg2); border:1px solid var(--line2); border-radius:6px;

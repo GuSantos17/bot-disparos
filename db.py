@@ -25,7 +25,8 @@ def init_db():
                 text         TEXT,                   -- corpo do texto ou legenda da midia
                 media_path   TEXT,                   -- caminho do arquivo enviado (foto/video)
                 scheduled_at TEXT NOT NULL,          -- ISO local: 2026-07-13T18:30:00
-                repeat       TEXT NOT NULL DEFAULT 'once',   -- once | daily | weekly
+                repeat       TEXT NOT NULL DEFAULT 'once',   -- once | daily | weekly | weekdays
+                weekdays     TEXT,                   -- dias do repeat=weekdays: '0,1,2,3,4' (seg=0)
                 status       TEXT NOT NULL DEFAULT 'pending',-- pending | active | sent | error | canceled
                 formatar     INTEGER NOT NULL DEFAULT 0,      -- 0 = texto puro | 1 = negrito/italico/links
                 created_by   TEXT,                   -- usuario que agendou o disparo
@@ -43,6 +44,8 @@ def init_db():
             )
         if "created_by" not in cols:
             conn.execute("ALTER TABLE dispatches ADD COLUMN created_by TEXT")
+        if "weekdays" not in cols:
+            conn.execute("ALTER TABLE dispatches ADD COLUMN weekdays TEXT")
 
         # Tabela de usuarios do painel.
         conn.execute(
